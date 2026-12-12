@@ -1,4 +1,4 @@
-# Genesis to C
+# genesis2c
 
 Mega Drive (Genesis) games turned into C that a person can read and that does exactly what the game does, checked
 frame by frame against a reference emulator. The tools find the program from the ROM alone, write it as C, and
