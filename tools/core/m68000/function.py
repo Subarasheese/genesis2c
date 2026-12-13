@@ -96,6 +96,7 @@ EFFECT_READ_AREAS = list(getattr(game_profile, "EFFECT_READ_AREAS", ()))
 # becomes a return that says where the caller goes on (RESUME_REGISTER set to X), and a call of the routine is
 # followed by a branch to X when it is set (genesis_program.resume_points, link_resumes)
 RESUMES = {}
+CONTINUATION_RESUMES = {}     # the pea of a pushed continuation -> where its routine's drops have the caller go on
 RESUME_REGISTER = None
 # a call through a register the analysis finds no code for stops the program there (invalid_jump), instead of the
 # function being refused (the Mega Drive's tools set it; Sonic 2's 013372)
@@ -320,7 +321,8 @@ class Program(recompile.Program):
         flow = instruction.flow
         address = instruction.address
         if address in self.register_calls:
-            return [self.register_calls[address][1]]
+            # (and where a routine that drops its pushed continuation has the caller go on: CONTINUATION_RESUMES)
+            return [self.register_calls[address][1]] + list(CONTINUATION_RESUMES.get(address, ()))
         if address in self.register_returns:
             return []
         following = []

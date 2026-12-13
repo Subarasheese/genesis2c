@@ -116,6 +116,108 @@ class Program:
         return True
 
 
+
+PUSH_SIZES = {"b": 2, "w": 2, "l": 4}    # (a byte pushed on A7 takes a word)
+
+
+def stack_change(instruction):
+    """What 'instruction' pushes onto A7 (bytes, a pop negative): 0 for one that leaves A7 alone (a call, which comes
+    back with it as it was), None for any other use of A7"""
+    if instruction.flow == dis.FLOW_CALL:
+        return 0
+    operands = instruction.operands
+    if "A7" not in instruction.text:
+        return 0
+    if instruction.mnemonic == "movem":
+        registers = next(operand.registers for operand in operands if operand.mode == "reglist")
+        size = len(registers) * (4 if instruction.size == "l" else 2)
+        if operands[-1].mode == "predec" and operands[-1].reg == "A7":
+            return size
+        if operands[0].mode == "postinc" and operands[0].reg == "A7":
+            return -size
+        return None
+    if len(operands) == 2 and operands[-1].mode == "predec" and operands[-1].reg == "A7" and operands[0].reg != "A7":
+        return PUSH_SIZES.get(instruction.size, 2)
+    if len(operands) == 2 and operands[0].mode == "postinc" and operands[0].reg == "A7" and operands[1].reg != "A7":
+        return -PUSH_SIZES.get(instruction.size, 2)
+    return None
+
+
+def drops_pushed(instruction):
+    """addq.l #4,A7 or lea 4(A7),A7: the long at the top of the stack dropped"""
+    operands = instruction.operands
+    if len(operands) != 2 or operands[1].mode != "areg" or operands[1].reg != "A7":
+        return False
+    if instruction.mnemonic in ("addq", "adda", "add") and instruction.size == "l":
+        return operands[0].mode in ("quick", "immediate") and operands[0].value == 4
+    return instruction.mnemonic == "lea" and operands[0].mode == "disp" and operands[0].reg == "A7" \
+        and operands[0].disp == 4
+
+
+def pushed_continuation(program, instructions, address, limit=512):
+    """Where the RTS that ends the code after "pea continuation" goes, when 'address' is one: the code after the pea
+    runs as a routine the pea calls by hand, and its RTS takes the pushed address (Golden Axe's "pea $b506.l" at
+    00B638, then a loop over the objects and an RTS). Every way from the pea reaches an RTS with what it pushed
+    since popped, none touches A7 otherwise (an argument pushed for a call has its "addq.l #4,a7"), and the pushed
+    address reads as code all the way to its first jump or return. None if not one"""
+    found = continuation(program, instructions, address, limit)
+    return found[0] if found is not None else None
+
+
+def continuation(program, instructions, address, limit=512, inside=frozenset()):
+    """pushed_continuation's (continuation, drops): the drops are the "addq.l #4,A7" on its ways that throw the
+    continuation away and go on (Golden Axe's 006E72, which then runs into the continuation itself), where the
+    routine returns as if it took the pushed address, its caller going on past the drop. A pea on the way that is a
+    continuation of its own is a call coming back at its continuation (Golden Axe's 003CE4 inside 003C34's)."""
+    instruction = instructions.get(address)
+    if instruction is None or instruction.mnemonic != "pea" or address in inside:
+        return None
+    operand = instruction.operands[0]
+    if operand.mode not in ("abs_long", "abs_short", "pc_disp"):
+        return None
+    back = operand.value & 0xFFFFFF
+    if not program.plausible(back) or not program.runs_as_code(back, limit=None):
+        return None
+    seen, work, returns, drops = set(), [(address + instruction.length, 0)], False, []
+    while work:
+        place, depth = work.pop()
+        if (place, depth) in seen:
+            continue
+        seen.add((place, depth))
+        current = instructions.get(place)
+        if len(seen) > limit or current is None:
+            return None
+        if current.mnemonic == "pea":
+            inner = continuation(program, instructions, place, limit, inside | {address})
+            if inner is None:
+                return None
+            work.append((inner[0], depth))
+            continue
+        if current.mnemonic == "rts":
+            if depth != 0:
+                return None
+            returns = True
+            continue
+        if current.flow == dis.FLOW_RETURN:
+            return None
+        if depth == 0 and drops_pushed(current):
+            drops.append(place)
+            continue
+        change = stack_change(current)
+        if change is None or depth + change < 0:
+            return None
+        depth += change
+        if current.flow == dis.FLOW_JUMP:
+            if current.target is None:
+                return None
+            work.append((current.target & 0xFFFFFF, depth))
+            continue
+        if current.flow == dis.FLOW_BRANCH:
+            work.append((current.target & 0xFFFFFF, depth))
+        work.append(((place + current.length) & 0xFFFFFF, depth))
+    return (back, sorted(drops)) if returns or drops else None
+
+
 @dataclass
 class Result:
     instructions: dict = field(default_factory=dict)     # address -> Instruction
@@ -578,6 +680,13 @@ def discover(rom, max_rounds=64, extra_entries=(), traced_jumps=None):
                 # with the same instruction, Sonic Spinball's data addresses pushed for a call, 0124F8 at 0E5BD2)
                 if value not in entries and program.plausible(value) and program.runs_as_code(value, limit=None):
                     entries.append(value)
+                    changed = True
+        # a continuation pushed for the RTS of the code that follows ("pea continuation", pushed_continuation)
+        for address, instruction in list(result.instructions.items()):
+            if instruction.mnemonic == "pea":
+                back = pushed_continuation(program, result.instructions, address)
+                if back is not None and back not in entries:
+                    entries.append(back)
                     changed = True
         # a vector into the work RAM, where the program puts "jmp handler" (Sonic 3's FFFFF0 and FFFFF6): the handlers
         # are the code addresses it stores in the jump's long, two bytes past the vector's target

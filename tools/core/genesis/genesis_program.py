@@ -94,7 +94,7 @@ def frame_builders(instructions, entries):
     return found
 
 
-def hand_made_calls(instructions, targets):
+def hand_made_calls(instructions, targets, image=None):
     """The calls made by hand, a return address pushed and the routine jumped to ("pea (back,PC)" then "bra routine",
     Gunstar Heroes' 001CB2, or "jmp (A0)", Rock n' Roll Racing's 0148B6): ({address of the jump: (routine or None,
     back, None)}, {address of each pea})"""
@@ -120,7 +120,32 @@ def hand_made_calls(instructions, targets):
             if current.flow != dis.FLOW_NORMAL or "A7" in current.text or current.mnemonic == "pea":
                 break
             place += current.length
+    # (a continuation pushed for the code that follows: the pea calls it by hand, its RTS goes to the pushed address,
+    # discover.pushed_continuation)
+    # A drop of the continuation ("addq.l #4,A7" where the routine's stack stands at it) returns as if the routine
+    # took it, the caller going on past the drop (m68000/function.py RESUMES): {drop: where the caller goes on},
+    # and the pea goes on there too
+    rom = discover.Program(bytes(image)) if image is not None else None
+    CONTINUATION_DROPS.clear()
+    CONTINUATION_RESUMES.clear()
+    for address, instruction in instructions.items():
+        if instruction.mnemonic != "pea" or address in pushes or rom is None:
+            continue
+        found = discover.continuation(rom, instructions, address)
+        if found is None or found[0] not in instructions:
+            continue
+        back, drops = found
+        calls[address] = ((address + instruction.length) & 0xFFFFFF, back, None)
+        for drop in drops:
+            past = functions.key(drop + instructions[drop].length)
+            CONTINUATION_DROPS[drop] = past
+            CONTINUATION_RESUMES.setdefault(address, []).append(past)
     return calls, pushes
+
+
+CONTINUATION_DROPS = {}       # hand_made_calls: a drop of a pushed continuation -> where the caller goes on
+CONTINUATION_RESUMES = {}     # the pea of such a continuation -> those places
+functions.CONTINUATION_RESUMES = CONTINUATION_RESUMES    # (the same dict: the function builder's successors)
 
 
 class Program(functions.Program):
@@ -134,7 +159,7 @@ class Program(functions.Program):
         self.analysis = Discovered(found)
         instructions = self.analysis.instructions
         self.handlers = [functions.key(self.mem.r32(4 * vector)) for vector in VECTORS]
-        self.register_calls, self.pushed_returns = hand_made_calls(instructions, self.analysis.targets)
+        self.register_calls, self.pushed_returns = hand_made_calls(instructions, self.analysis.targets, image)
         self.register_routines = {}
         self.register_returns, self.return_points = set(), set()
         entries = set(found.result.functions)
@@ -444,6 +469,7 @@ def resume_points(program):
         before = ending.get(address)
         if before is not None and drops_return_address(before):
             found[address] = functions.key(instruction.target)
+    found.update(CONTINUATION_DROPS)    # (a pushed continuation dropped: hand_made_calls)
     return found
 
 
