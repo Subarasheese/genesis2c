@@ -142,9 +142,6 @@ def configure():
 # call links to it (decompiler/carried.py) is in global variables, part by part, the rest in locals and parameters
 # (with the registers all globals, GLOBAL_REGISTERS, nothing is left for it to do)
 CARRIED = getattr(game_profile, "CARRIED_REGISTERS", False) and not getattr(game_profile, "GLOBAL_REGISTERS", False)
-# a driver's second view of the program, written after it (None: none): READING_VIEW(out_dir, files, texts), with
-# {entry: its function's C} (the Mega Drive's: the C without its timing, genesis/reading.py)
-READING_VIEW = None
 # a driver's own tree of the C files (None: game_NN.c, or symbols.txt's file lines): SOURCE_TREE(built, entries,
 # the functions the processor enters by itself) -> [(path without .c, description, entries)]
 SOURCE_TREE = None
@@ -976,9 +973,6 @@ def write_c(program, out_dir, variables_path=None, trace=False):
         + "\n".join(numbers) + "\n\n/* the game's structures in work RAM */\n"
         + "\n".join(emitter.layouts.declarations()) + "\n\n#endif\n", encoding="ascii")
     write_sources(out_dir, files, texts, "game.h", header=file_header, keep=kept_folders)
-    if READING_VIEW is not None:
-        # (a second view of the same functions: READING_VIEW says how)
-        READING_VIEW(out_dir, files, texts)
 
     reset = program.handlers[0]
     called = runtime_handlers(program)

@@ -111,6 +111,9 @@ def main(arguments):
                 out.write(f"code {address:04X} {data.hex().upper()}\n")
     done = decompile_sound.write_c(found, options.out)
     write_program(found, ranges, options.out / "z80_program.c")
+    # (the C as one reads it, its timing in a sidecar beside each file, which the builds merge back: reading.py)
+    import reading
+    reading.split_directory(options.out)
     return done
 
 

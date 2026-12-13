@@ -60,7 +60,7 @@ either.
 ## Layout
 
 - `tools/core/genesis/`: the Mega Drive pipeline: `genref` (the reference, C++/CMake), `translate_68000.py`,
-  `decompile_genesis.py`, `check_c.py`, the Z80 counterparts, and `reading.py` (the reading copy).
+  `decompile_genesis.py`, `check_c.py`, the Z80 counterparts, and `reading.py` (the readable source and its timing sidecars).
 - `tools/core/m68000/`: the 68000 disassembler, discovery, lifter, function builder and C driver.
 - `tools/core/decompiler/`: the shared passes: stack, dataflow, typing (`pointers.py`), structuring, C writer.
 - `tools/port/`: native SDL3 ports built from the readable C.

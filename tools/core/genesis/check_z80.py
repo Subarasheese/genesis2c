@@ -26,8 +26,11 @@ COLUMNS = ["ram", "vram", "cram", "vsram", "picture", "sound", "z80"]
 
 
 def build(c_dir, out):
-    """genref_z80 built with the Z80's C, and genref: their paths"""
+    """genref_z80 built with the Z80's C, and genref: their paths. The C is built with its timing merged back in
+    (reading.py): the checked C, byte for byte"""
+    import reading
     build_dir = out / "cmake"
+    c_dir = reading.buildable(c_dir, out / "merged_z80_c")
     subprocess.run(["cmake", "-S", str(GENESIS), "-B", str(build_dir), "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
                     f"-DGENESIS_Z80={Path(c_dir).resolve()}"], check=True, capture_output=True)
     subprocess.run(["cmake", "--build", str(build_dir), "--target", "genref_z80", "genref"], check=True)

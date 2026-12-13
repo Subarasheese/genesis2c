@@ -1,23 +1,31 @@
 """
 Name:        reading.py
-Description: the reading view of a Mega Drive game's C: the program the frame check runs, written again without the
-             lazy model's timing (md_block, cycles), and tidied of what that leaves behind
+Description: the game's C as one reads it, and the timing beside it: the C the frame check runs, split into the
+             readable source and a sidecar of its timing, which the builds merge back
 
 The checked C keeps the reference's time: md_block(address) where the board catches up and an interrupt may be
-taken, cycles(n) for the instructions' time. A third of its lines are those. The reading view is the checked C with the
-lines of those calls taken out (the writer puts each call on a line of its own), and then what their absence leaves,
-which this module takes out by rules that keep what the C does without them:
+taken, cycles(n) for the instructions' time (the Z80's C: z80_block, z80_cycles). A third of its lines are those.
+The readable source is the checked C with the lines of those calls taken out (the writer puts each call on a line of
+its own), and then what their absence leaves, which this module takes out by rules that keep what the C does
+without them:
 
   - a branch left empty: "else { }" goes; "if (c) { }" goes when c reads nothing but variables (no call, no
     access through the bus); "if (c) { } else { body }" is "if (!c) { body }", the comparison turned round
   - a variable that only the timing read: its assignments, whose values read nothing but variables, go, and it
     leaves the declarations
+  - a temporary read once, on the next line, is the variable or field it copies (when the types agree); the 68000's
+    (An)+ reads and the pushes of a compiler's calls are written on the variables themselves; v = v + k is v += k
 
-It does not run as the game does (the board never catches up, so no interrupt is taken): it is for reading, and
-the checked C beside it is the program.
+What it takes out or changes goes to a sidecar beside each file, NAME.timing (split_directory): for each function,
+the hash of its readable text and the edits that make the checked C of it again. merge_directory puts them back
+for every build (check_c.py, check_z80.py, the ports' port.cmake, through tools/port/merge_timing.py): the program
+built is the checked C, byte for byte, and split_directory refuses to write a sidecar that does not give it back.
+A function edited since its sidecar was made stops the merge with its name: its time is no longer the original's.
+
+    python3 tools/core/genesis/reading.py split DIR        (in place: each NAME.c readable, NAME.timing beside it)
+    python3 tools/core/genesis/reading.py merge DIR OUT    (OUT: the C to build, DIR's other files copied)
 """
 import re
-import shutil
 
 # what a value may hold and still be dropped with its variable: no call (a name followed by "("), but the macros of
 # the work RAM's variables and structures, which read memory and nothing else
@@ -25,7 +33,8 @@ CALL = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(")
 PURE_CALLS = re.compile(r"^(SHORT_ADDRESS|stack_address|RAM(8|16|32)|DATA(8|16|32)|AT(8|16|32)|TABLE(8|16|32)|unk_[0-9A-F]+|OBJECT_[0-9A-F]+(_ADDRESS)?"
                         r"|RECORD_[0-9A-F]+(_ADDRESS)?|[a-z_]+_[0-9A-F]{4,6}|sizeof)$")
 DECLARATION = re.compile(r"^(\t)((?:u?int(?:8|16|32)_t))\s+(.*);$")
-TIMING = re.compile(r"^\t*(md_block|cycles|interrupt_registers|stack_(?:enter|call|call_to|back|back_to|at|base|write|frame\w*))\(.*\);$")
+TIMING = re.compile(r"^\t*(md_block|cycles|interrupt_registers|z80_block|z80_cycles"
+                    r"|stack_(?:enter|call|call_to|back|back_to|at|base|write|frame\w*))\(.*\);$")
 COMPARISONS = {"==": "!=", "!=": "==", "<": ">=", ">=": "<", ">": "<=", "<=": ">"}
 
 
@@ -426,36 +435,18 @@ def tidy(text, types=None):
     return "\n".join(compound(line) for line in tidy_branches(lines))
 
 
-def directory(out_dir):
-    return out_dir.parent / (out_dir.name + "_reading")
+# ---- the readable source and its timing sidecar ----
+#
+# The sidecar (NAME.timing beside NAME.c) has, for each piece of the file (a function, or what is between two), the
+# hash of its readable text and the edits that turn it back into the checked C: the timing's lines put back, and
+# what the tidying changed (tools/port/merge_timing.py reads it).
 
-
-def write(out_dir, files, texts):
-    """The reading view of the C in 'out_dir' (m68000/decompile.py READING_VIEW, 'texts' its functions' C): beside
-    it, in DIR_reading"""
-    from m68000 import decompile as writer
-    target = directory(out_dir)
-    target.mkdir(parents=True, exist_ok=True)
-
-    def header(name, description):
-        return writer.file_header(name, description + " (the reading view: the checked C in ../" + out_dir.name
-                                  + " without the timing's calls, md_block and cycles; it does not run as the game)")
-    types = types_of(out_dir / "ram.h")
-    writer.write_sources(target, files, {entry: tidy(untimed(text), types) for entry, text in texts.items()}, "game.h",
-                         header=header)
-
-
-def copy_headers(out_dir):
-    """The checked C's headers and table into the reading view, so that it compiles as it is"""
-    target = directory(out_dir)
-    for path in list(out_dir.glob("*.h")) + [out_dir / "table.c"]:
-        if path.exists():
-            shutil.copyfile(path, target / path.name)
+SIDECAR_VERSION = 1
 
 
 def functions_of(text):
     """'text', a file of the C, in pieces: each function (to the "}" that ends it at the line's start) and what is
-    between them"""
+    between them (as tools/port/merge_timing.py pieces_of)"""
     pieces, current = [], []
     for line in text.split("\n"):
         current.append(line)
@@ -464,34 +455,6 @@ def functions_of(text):
             current = []
     pieces.append("\n".join(current))
     return pieces
-
-
-def from_directory(source):
-    """The reading view of the checked C already in 'source' (a decompile_genesis.py --out), beside it"""
-    target = directory(source)
-    target.mkdir(parents=True, exist_ok=True)
-    types = types_of(source / "ram.h")
-    for stale in sorted(target.rglob("*.c")):
-        stale.unlink()
-    for path in sorted(source.rglob("*.c")):
-        text = path.read_text(encoding="ascii")
-        if path.name != "table.c":
-            text = "\n".join(tidy(untimed(piece), types) for piece in functions_of(text))
-        place = target / path.relative_to(source)
-        place.parent.mkdir(parents=True, exist_ok=True)
-        place.write_text(text, encoding="ascii")
-    copy_headers(source)
-
-
-# ---- the clean source and its timing sidecar ----
-#
-# The clean source is the reading view of each function; the sidecar (one per source file, timing/<file>.timing) has,
-# for each function, the edits that turn its clean text back into the checked C: the timing's lines put back, and
-# what the tidying changed. tools/port/merge_timing.py applies them as the program is built, so the program is the
-# checked C, byte for byte, and the source a person reads and edits is the clean one. A function edited since has
-# another text than the sidecar's hash: the merge stops there, rather than build C whose time is not the original's.
-
-SIDECAR_VERSION = 1
 
 
 def piece_hash(text):
@@ -525,37 +488,89 @@ def sidecar(timed_text, types):
     return "\n".join(clean_pieces), "\n".join(rows) + "\n"
 
 
-def write_clean(source, clean_dir, timing_dir):
-    """The clean source of the checked C in 'source' into 'clean_dir', each .c file's sidecar into 'timing_dir'
-    (the same folders, FILE.timing); the headers and table.c as they are. Each sidecar is merged back at once and
-    must give the checked file exactly"""
+SUFFIX = ".timing"
+
+
+def merger():
+    """tools/port/merge_timing.py, the merge every build runs (an exported port's repository has it too)"""
     import importlib.util
     from pathlib import Path
-    merger = Path(__file__).resolve().parents[2] / "port" / "merge_timing.py"
-    spec = importlib.util.spec_from_file_location("merge_timing", merger)
-    merge = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(merge)
+    path = Path(__file__).resolve().parents[2] / "port" / "merge_timing.py"
+    spec = importlib.util.spec_from_file_location("merge_timing", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def split_directory(source):
+    """Each .c of 'source', the checked C a decompiler has just written, made readable in place, with its sidecar
+    beside it (none for a file the split leaves as it is). Every sidecar is merged back at once and must give the
+    checked file exactly. Returns how many lines went to the sidecars"""
+    merge = merger()
     types = types_of(source / "ram.h")
-    for path in sorted(source.rglob("*")):
-        if not path.is_file():
-            continue
-        place = path.relative_to(source)
-        (clean_dir / place).parent.mkdir(parents=True, exist_ok=True)
-        if path.suffix != ".c" or path.name == "table.c":
-            shutil.copyfile(path, clean_dir / place)
+    for stale in sorted(source.rglob("*" + SUFFIX)):
+        stale.unlink()      # (the .c files are all the checked C again: the decompiler wrote every one)
+    moved = 0
+    for path in sorted(source.rglob("*.c")):
+        if path.name == "table.c":
             continue
         timed = path.read_text(encoding="ascii")
         clean, rows = sidecar(timed, types)
-        if merge.merge(clean, rows, str(place)) != timed:
-            raise SystemExit(f"{place}: the sidecar does not give the checked C back")
-        (clean_dir / place).write_text(clean, encoding="ascii")
-        (timing_dir / place).parent.mkdir(parents=True, exist_ok=True)
-        (timing_dir / place.with_suffix(".timing")).write_text(rows, encoding="ascii")
+        if clean == timed:
+            continue
+        if merge.merge(clean, rows, str(path)) != timed:
+            raise SystemExit(f"{path}: the sidecar does not give the checked C back")
+        path.write_text(clean, encoding="ascii")
+        path.with_suffix(SUFFIX).write_text(rows, encoding="ascii")
+        moved += timed.count("\n") - clean.count("\n")
+    return moved
+
+
+def has_sidecars(source):
+    return any(source.rglob("*" + SUFFIX))
+
+
+def merge_directory(source, out):
+    """The C to build from 'source' into 'out': each .c merged with its sidecar, the other files copied; files 'out'
+    has that 'source' has not go. A file whose text is the same is not written again (the build's times stay).
+    Returns 'out'"""
+    merge = merger()
+    written = set()
+    for path in sorted(source.rglob("*")):
+        if path.is_dir() or path.suffix == SUFFIX:
+            continue
+        target = out / path.relative_to(source)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        data = path.read_bytes()
+        rows = path.with_suffix(SUFFIX)
+        if path.suffix == ".c" and rows.exists():
+            try:
+                data = merge.merge(data.decode("ascii"), rows.read_text(encoding="ascii"), str(path)).encode("ascii")
+            except merge.Mismatch as problem:
+                raise SystemExit(f"merging the timing back: {problem}")
+        if not target.exists() or target.read_bytes() != data:
+            target.write_bytes(data)
+        written.add(target)
+    for path in sorted(out.rglob("*"), reverse=True):
+        if path.is_file() and path not in written:
+            path.unlink()
+    return out
+
+
+def buildable(source, out):
+    """The folder a build compiles for the C in 'source': 'source' itself when it has no sidecars, else its merge
+    into 'out'"""
+    from pathlib import Path
+    source = Path(source)
+    return merge_directory(source, Path(out)) if has_sidecars(source) else source
 
 
 if __name__ == "__main__":
     import sys
     from pathlib import Path
-    if len(sys.argv) != 2:
-        raise SystemExit("Usage: python3 tools/core/genesis/reading.py DIR   (the checked C: writes DIR_reading)")
-    from_directory(Path(sys.argv[1]))
+    if len(sys.argv) == 3 and sys.argv[1] == "split":
+        print(f"{split_directory(Path(sys.argv[2]))} lines of timing moved to the sidecars")
+    elif len(sys.argv) == 4 and sys.argv[1] == "merge":
+        merge_directory(Path(sys.argv[2]), Path(sys.argv[3]))
+    else:
+        raise SystemExit("Usage: python3 tools/core/genesis/reading.py split DIR | merge DIR OUT")

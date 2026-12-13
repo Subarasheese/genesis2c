@@ -23,12 +23,15 @@ interrupt's handler that reads its frame): the decompiler names them, and the ru
 A game whose Z80 program was decompiled too (`decompile_z80.py`) can ship it as C (`Z80_DIR`, with its timing model,
 `Z80_TIMING`); otherwise MAME's Z80 runs it.
 
-A port's build can be copied into a repository of its own (`export_repo.py BUILD OUT --target GAME --title TITLE`).
-There the game's C is the clean source: `src/` holds each function without the timing model's calls (`md_block`,
-`cycles`; `tools/core/genesis/reading.py`), and `timing/` has one sidecar per source file with what puts them back.
-At build time, `merge_timing.py` merges the two into the checked C, byte for byte. `export_repo.py` has already
-merged and compared every file. A function edited in `src/` no longer matches the hash its sidecar has for it, so
-the build stops and names it rather than build C that is no longer the original's.
+The game's C is the readable source the decompiler writes: `src/` holds each function without the timing model's
+calls (`md_block`, `cycles`; `tools/core/genesis/reading.py`), and beside each file is its timing sidecar
+(`NAME.timing` beside `NAME.c`) with what puts them back. The build (`port.cmake`) merges the two into the checked C,
+byte for byte, with `merge_timing.py`; the decompiler has already merged and compared every file. A function edited
+in `src/` no longer matches the hash its sidecar has for it, so the build stops and names it rather than build C
+that is no longer the original's. The Z80's C (`Z80_DIR`) is built the same way.
+
+A port's build can be copied into a repository of its own (`export_repo.py BUILD OUT --target GAME --title TITLE`),
+with the same readable sources and sidecars, merged the same way by its own build.
 
 The game runs on its own thread, because its reset function never returns. At the end of each frame (the start of
 the vertical blank) it hands over the picture and the sound, then waits for the main thread to let the next frame run.

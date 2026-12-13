@@ -7,10 +7,10 @@ Usage: python3 tools/rename.py OLD NEW [--fields]
 
 (In an exported repository this is tools/rename.py; tools/port/export_repo.py copies it there.)
 
-The clean source (src/) and its sidecars (timing/) are merged at build time (tools/merge_timing.py), and each
-function's sidecar entry holds a hash of the function's clean text: editing a name by hand stops the build. This
-renames OLD to NEW as a whole word everywhere the game's C has it (src/, timing/, translated/, z80/, port/,
-generated/), and writes each sidecar's hashes for the renamed text. Before it writes anything it checks, file by file,
+The readable source (src/, z80/) and the timing sidecar beside each file (NAME.timing beside NAME.c) are merged at
+build time (tools/merge_timing.py), and each function's sidecar entry holds a hash of the function's readable text:
+editing a name by hand stops the build. This renames OLD to NEW as a whole word everywhere the game's C has it (src/,
+translated/, z80/, port/, generated/, the sidecars with them), and writes each sidecar's hashes for the renamed text. Before it writes anything it checks, file by file,
 that the merged C afterwards is the merged C before with only the name changed: the program is the same.
 
 A name used as a structure's field (after "->" or "."): every field of that name is renamed, in every structure,
@@ -27,7 +27,7 @@ ROOT = TOOLS.parent
 sys.path.insert(0, str(TOOLS))
 from merge_timing import Mismatch, merge, pieces_of  # noqa: E402
 
-FOLDERS = ("src", "timing", "translated", "z80", "port", "generated")
+FOLDERS = ("src", "translated", "z80", "port", "generated")
 SUFFIXES = (".c", ".h", ".timing", ".txt")
 IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 KEYWORDS = {"auto", "break", "case", "char", "const", "continue", "default", "do", "double", "else", "enum", "extern",
@@ -95,11 +95,10 @@ def main(arguments):
                 raise SystemExit(f"rename: the board uses {old} ({path.relative_to(ROOT)}): not a name of the game's")
 
     changed = {path: word(old).sub(new, text) for path, text in texts.items()}
-    timing = ROOT / "timing"
     for path in texts:
-        if path.suffix != ".timing" or not path.is_relative_to(timing):
+        if path.suffix != ".timing":
             continue
-        source = ROOT / "src" / path.relative_to(timing).with_suffix(".c")
+        source = path.with_suffix(".c")
         if source not in texts:
             raise SystemExit(f"rename: no source for {path.relative_to(ROOT)}")
         try:

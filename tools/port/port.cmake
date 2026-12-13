@@ -21,6 +21,29 @@ if(NOT TARGET md_machine)
 	add_subdirectory(${GENESIS_TO_C_ROOT}/tools/core/genesis ${CMAKE_BINARY_DIR}/genesis_board EXCLUDE_FROM_ALL)
 endif()
 
+# the sources of a folder of readable C as the build compiles them: each NAME.c that has a timing sidecar beside it
+# (NAME.timing, tools/core/genesis/reading.py) merged with it into OUT_DIR, byte for byte the C the frame check ran;
+# the others as they are. A function edited since its sidecar was made stops the build (merge_timing.py)
+function(genesis_port_merged sources_var source_dir out_dir)
+	file(GLOB_RECURSE sidecars CONFIGURE_DEPENDS ${source_dir}/*.timing)
+	set(built)
+	foreach(source ${${sources_var}})
+		string(REGEX REPLACE "\\.c$" ".timing" sidecar ${source})
+		if(EXISTS ${sidecar})
+			file(RELATIVE_PATH place ${source_dir} ${source})
+			set(merged ${out_dir}/${place})
+			add_custom_command(OUTPUT ${merged}
+				COMMAND Python3::Interpreter ${GENESIS_PORT_DIR}/merge_timing.py ${source} ${sidecar} ${merged}
+				DEPENDS ${GENESIS_PORT_DIR}/merge_timing.py ${source} ${sidecar}
+				VERBATIM)
+			list(APPEND built ${merged})
+		else()
+			list(APPEND built ${source})
+		endif()
+	endforeach()
+	set(${sources_var} ${built} PARENT_SCOPE)
+endfunction()
+
 function(genesis_port target)
 	cmake_parse_arguments(PORT "" "C_DIR;TRANSLATED_DIR;LEADERS;GAME;Z80_DIR;Z80_TIMING" "" ${ARGN})
 	if(NOT EXISTS ${PORT_C_DIR}/game.h)
@@ -30,6 +53,7 @@ function(genesis_port target)
 		message(FATAL_ERROR "${PORT_TRANSLATED_DIR} holds no translated instructions: run translate_68000.py first")
 	endif()
 	file(GLOB_RECURSE game_sources CONFIGURE_DEPENDS ${PORT_C_DIR}/*.c)
+	genesis_port_merged(game_sources ${PORT_C_DIR} ${CMAKE_CURRENT_BINARY_DIR}/${target}_merged)
 	file(GLOB translated_sources CONFIGURE_DEPENDS ${PORT_TRANSLATED_DIR}/*.c)
 	set(leaders_c ${CMAKE_CURRENT_BINARY_DIR}/${target}_leaders.c)
 	add_custom_command(OUTPUT ${leaders_c}
@@ -54,6 +78,7 @@ function(genesis_port target)
 			DEPENDS ${GENESIS_PORT_DIR}/text_c.py ${PORT_Z80_TIMING}
 			VERBATIM)
 		file(GLOB z80_sources CONFIGURE_DEPENDS ${PORT_Z80_DIR}/*.c)
+		genesis_port_merged(z80_sources ${PORT_Z80_DIR} ${CMAKE_CURRENT_BINARY_DIR}/${target}_merged_z80)
 		target_sources(${target}_c PRIVATE ${z80_sources} ${z80_timing_c})
 		target_include_directories(${target}_c PRIVATE ${PORT_Z80_DIR} ${GENESIS_RUNTIME_DIR}/z80)
 	endif()

@@ -103,20 +103,26 @@ See `tests/genesis/README.md`.
 
 ## Where the C is
 
-`decompile_genesis.py --out build/GAME/src` writes two copies of the game's C:
+`decompile_genesis.py --out build/GAME/src` writes the game's C once, as one reads it, with its timing kept beside
+it:
 
-- `build/GAME/src/`, the program: what `check_c.py` builds and checks frame by frame. It keeps the reference's
-  time, so about a third of its lines are `md_block(address)` (the board catches up, an interrupt may be taken) and
-  `cycles(n)` (the instructions' time).
-- `build/GAME/src_reading/`, the reading copy: the same C with those lines taken out, and with what their absence
-  leaves tidied away (`tools/core/genesis/reading.py`). The rules only change how the code is written, never what it
-  does: empty branches go; temporaries only the timing read go; a temporary read once, on the next line, is replaced
-  by the variable or field it copies (when the types agree); the 68000's `(An)+` reads and `dbf` counters are
-  written on the variable itself; `v = v + k` becomes `v += k`. It compiles, but it does not run as the game (no
-  interrupt is ever taken), so `src/` is what the checks vouch for.
+- `NAME.c`, the readable source. The C that runs as the game keeps the reference's time: about a third of its lines
+  are `md_block(address)` (the board catches up, an interrupt may be taken) and `cycles(n)` (the instructions'
+  time). The readable source has those lines taken out, and what their absence leaves tidied away
+  (`tools/core/genesis/reading.py`): empty branches go; temporaries only the timing read go; a temporary read once,
+  on the next line, is replaced by the variable or field it copies (when the types agree); the 68000's `(An)+` reads
+  and `dbf` counters are written on the variable itself; `v = v + k` becomes `v += k`.
+- `NAME.timing`, its sidecar: for each function, the hash of its readable text and the edits that put the timing
+  back.
 
-Both are trees of the same shape, each function in the folder of what it does (`tools/core/genesis/domains.py`),
-decided by the hardware it touches, the same way for any game:
+Every build merges the two: `check_c.py`, `check_z80.py` and the ports (`tools/port/port.cmake`) compile the merged
+C, which is the C the frame check vouches for, byte for byte. The decompiler merges each file back as it writes it
+and stops if that does not give the C it wrote. A function edited since its sidecar was made stops the merge with
+its name, rather than build C whose time is no longer the original's. `python3 tools/core/genesis/reading.py merge
+build/GAME/src OUT` writes the merged C into OUT. `decompile_z80.py` writes the Z80's C the same way.
+
+The C is a tree, each function in the folder of what it does (`tools/core/genesis/domains.py`), decided by the
+hardware it touches, the same way for any game:
 
     input/      the pads' I/O ports
     graphics/   the VDP's ports, and the work RAM its DMA sends to VRAM, CRAM and VSRAM
@@ -128,8 +134,7 @@ decided by the hardware it touches, the same way for any game:
 A function that touches no hardware and no memory goes where all it calls is, else where all its callers are.
 `build/GAME/src_domains.txt` says why each function went where it did.
 
-`python3 tools/core/genesis/reading.py build/GAME/src` writes the reading copy again from the checked C alone.
-Sonic 1's checked C is 76,000 lines, its reading copy 50,000.
+Sonic 1's C is 71,000 lines with its timing, 46,000 as one reads it.
 
 ## Third-party code
 

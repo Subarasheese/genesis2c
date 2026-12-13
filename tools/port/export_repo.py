@@ -10,9 +10,10 @@ Usage: python3 tools/port/export_repo.py BUILD_DIR OUT_DIR --target NAME [--titl
 BUILD_DIR is the port's build (cmake -S games/<game>/port -B BUILD_DIR -G Ninja), built: its compile commands say
 what each library compiles and how, and Ninja's dependencies which headers each source reads. In OUT_DIR:
 
-    src/          the game's readable C (decompile_genesis.py --out), its folders as they are
+    src/          the game's readable C (decompile_genesis.py --out), its folders as they are, each file's timing
+                  sidecar (NAME.timing) beside it
     translated/   the translated instructions, for what the C runs that way (translate_68000.py)
-    z80/          the Z80's program as C, where the port has it (decompile_z80.py)
+    z80/          the Z80's program as C, where the port has it (decompile_z80.py), its sidecar beside it
     port/         the frontend (tools/port/src) and the game's game.c
     generated/    what the build made: the leaders as C, the Z80's timing model, MAME's cores' handlers
     board/        the board's sources, at their places in this project (tools/...), with their licences
@@ -129,6 +130,12 @@ def main(arguments):
                 and p.suffix == ".c" and "z80_c_program" in p.read_text(encoding="utf-8", errors="replace")), None)
     if z80 is not None:
         roots.append((z80, "z80"))
+    # (port.cmake builds a source that has a timing sidecar from its merge in the build, TARGET_merged: in the
+    # repository it is the readable source and its sidecar, which the repository's build merges the same way)
+    merged_roots = [(build / f"{options.target}_merged", src.parent, "src")]
+    if z80 is not None:
+        merged_roots.append((build / f"{options.target}_merged_z80", z80, "z80"))
+    roots[:0] = [(merged, place) for merged, _, place in merged_roots]
     game_file = next(Path(entry["file"]).resolve() for entry in by_target[options.target]
                      if Path(entry["file"]).name == "game.c")
     roots += [(ROOT / "tools/port/src", "port"), (game_file.parent, "port/game")]
@@ -150,10 +157,17 @@ def main(arguments):
         for path in read.get(str(output.resolve()), []):
             files.add(Path(path) if Path(path).is_absolute() else (build / path).resolve())
     copied = 0
+    timed_sources = set()
     for path in sorted(files):
         place = places.of(path)
         if place is None or not path.is_file():
             continue
+        for merged, readable, _ in merged_roots:
+            if path.resolve().is_relative_to(merged.resolve()):
+                path = readable / path.resolve().relative_to(merged.resolve())
+                (out / place).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(path.with_suffix(".timing"), (out / place).with_suffix(".timing"))
+                timed_sources.add(place.as_posix())
         (out / place).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(path, out / place)
         local(out / place, build)
@@ -168,17 +182,8 @@ def main(arguments):
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(licence, target)
 
-    # the game's C as the clean source (src/) and its timing sidecars (timing/): the build merges them back into the
-    # checked C (tools/merge_timing.py), which write_clean has already merged and compared with it, file by file
-    sys.path[:0] = [str(ROOT / "tools/core/genesis"), str(ROOT / "tools/core")]
-    import reading
-    checked = out / "src"
-    staged = out / "src_clean"
-    reading.write_clean(checked, staged, out / "timing")
-    timed_sources = {"src/" + path.relative_to(out / "timing").with_suffix(".c").as_posix()
-                     for path in (out / "timing").rglob("*.timing")}
-    shutil.rmtree(checked)
-    staged.rename(checked)
+    # (the build merges each readable source with its timing sidecar back into the checked C: tools/merge_timing.py,
+    # which the decompiler has already merged and compared with it, file by file)
     (out / "tools").mkdir(exist_ok=True)
     shutil.copy2(ROOT / "tools/port/merge_timing.py", out / "tools/merge_timing.py")
     # (renaming through the sidecars, tools/rename.py; the frame check, tools/check.py and checks/; and what an
@@ -211,12 +216,12 @@ def main(arguments):
             continue
         files_of = sorted({places.of(entry["file"]).as_posix() for entry in group})
         if target == game_c:
-            # (the game's C: each clean source merged with its timing sidecar into the C that is built)
+            # (the game's C: each readable source merged with its timing sidecar into the C that is built)
             merged = []
             for name in files_of:
                 if name in timed_sources:
                     output = "${CMAKE_BINARY_DIR}/merged/" + name
-                    sidecar = "timing/" + name[len("src/"):-len(".c")] + ".timing"
+                    sidecar = name[:-len(".c")] + ".timing"
                     lines.append(f"add_custom_command(OUTPUT {output}\n\tCOMMAND Python3::Interpreter "
                                  f"${{CMAKE_SOURCE_DIR}}/tools/merge_timing.py ${{CMAKE_SOURCE_DIR}}/{name} "
                                  f"${{CMAKE_SOURCE_DIR}}/{sidecar} {output}\n\tDEPENDS tools/merge_timing.py {name} "

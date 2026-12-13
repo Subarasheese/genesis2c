@@ -1036,9 +1036,8 @@ def run(rom, options):
               + " ".join(f"{handler:06X}" for handler in sorted(CORE_HANDLERS)))
     global REPORTS
     REPORTS = out.parent / (out.name + "_domains.txt")
-    if not options.untimed:
-        writer.READING_VIEW = reading.write     # (beside the checked C: the same without its timing, for reading)
     result = writer.write_c(program, out)
     if not options.untimed:
-        reading.copy_headers(out)
+        # (the C as one reads it, its timing in a sidecar beside each file, which the builds merge back)
+        print(f"timing: {reading.split_directory(out)} lines in the sidecars (NAME.timing)", flush=True)
     return result

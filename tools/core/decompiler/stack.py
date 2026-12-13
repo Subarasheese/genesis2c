@@ -43,7 +43,7 @@ CORE_TARGETS = frozenset()
 # a game compiled from C (decompile_genesis.py finds its LINKs): its functions read stack memory they never wrote (a
 # buffer filled in part and copied whole to VRAM), what earlier calls left there. The C then says where the 68000's
 # stack stands and what it holds, in effects the runtime keeps in the console's memory (real_stack_effects below),
-# on lines the reading view and the clean source leave out, as the timing's. Off: the stack is the C's variables only
+# on lines the readable source leaves out to its timing sidecar, as the timing's. Off: the stack is the C's variables only
 REAL_STACK = False
 # the functions that read their own return address (popped into a register or kept in an object, to go on there in a
 # later frame: Sonic 3's 085AAE), and the register it is to the C: an argument their callers pass

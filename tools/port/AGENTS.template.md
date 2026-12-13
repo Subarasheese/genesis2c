@@ -18,11 +18,12 @@ It must print "equal on every frame". The ROM is not in the repository; ask for 
 
 ## How the source is built
 
-- `src/` is the clean source: the game's logic, no timing calls.
-- `timing/` has one sidecar per source file. At build time `tools/merge_timing.py` merges each source with its
-  sidecar into `build/merged/`, which is what gets compiled. That merged C is the C the frame check proved equal.
-- Each function's sidecar entry holds a hash of the function's clean text. If a function's text changes, the build
-  stops and names it. Do not edit `timing/` by hand, and do not "fix" the stop by changing hashes.
+- `src/` (and `z80/`) is the readable source: the game's logic, no timing calls.
+- Beside each source file is its timing sidecar, `NAME.timing` beside `NAME.c`. At build time
+  `tools/merge_timing.py` merges each source with its sidecar into `build/merged/`, which is what gets compiled. That
+  merged C is the C the frame check proved equal.
+- Each function's sidecar entry holds a hash of the function's readable text. If a function's text changes, the
+  build stops and names it. Do not edit the `.timing` files by hand, and do not "fix" the stop by changing hashes.
 
 ## Renaming (the usual work)
 
@@ -34,7 +35,7 @@ python3 tools/rename.py func_011722 update_player
 python3 tools/rename.py unk_14 speed_x --fields    # a structure's field: every field of that name
 ```
 
-It renames the whole word in `src/`, `timing/`, `translated/`, `port/` and `generated/`, rewrites the sidecars'
+It renames the whole word in `src/`, `z80/`, `translated/`, `port/` and `generated/` (the sidecars too), rewrites the sidecars'
 hashes, and first checks that the merged C is the old merged C with only the name changed. Then build and run
 `tools/check.py`; a rename cannot change the program, so it must still be equal.
 
