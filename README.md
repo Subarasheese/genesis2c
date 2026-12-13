@@ -48,8 +48,9 @@ every function of the readable C is C (none runs translated):
 | Rock n' Roll Racing | equal | 833 | not yet tried | its RAM code from a run |
 | Gunstar Heroes | equal | 5,218 | no: its driver starts with `jp (hl)` | its RAM code and 12 jump targets from a run |
 | Michael Jackson's Moonwalker | equal | 1,048 | not yet tried | 112 jump targets from a run |
+| The Lion King | equal | 367 | not yet tried | 35 jump targets from a run |
 
-The one-instruction-per-function translation (`genref_translated`) is equal on all nine too.
+The one-instruction-per-function translation (`genref_translated`) is equal on the first nine too (not yet checked on The Lion King).
 
 Games written in assembly keep their stack in C variables. A game a C compiler wrote (frames with LINK/UNLK, as
 Spinball's), or one whose routines rewrite an interrupt's return frame (Sonic 3 & Knuckles), keeps its stack in
