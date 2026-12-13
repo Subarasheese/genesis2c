@@ -230,6 +230,38 @@ def restores_status(instruction):
         and operands[0].mode == "postinc" and operands[0].reg == "A7"
 
 
+def puts_back_read_status(instruction, instructions, targets):
+    """MOVE Dn, SR whose Dn a MOVE SR, Dn just before it read, in straight code no jump enters and nothing between
+    writes Dn: the status register put back as it was (The Lion King's 000F1A-000F1E keeps its flags across a
+    MOVEA)"""
+    operands = instruction.operands
+    if instruction.mnemonic != "move" or len(operands) != 2 or operands[1].mode != "sr" \
+            or operands[0].mode != "dreg":
+        return False
+    number = lift.register(operands[0].reg)
+    address = instruction.address
+    for _ in range(8):
+        if address in targets:
+            return False
+        before = next((instructions[address - size] for size in range(2, 12, 2)
+                       if address - size in instructions
+                       and instructions[address - size].length == size), None)
+        if before is None or before.flow != dis.FLOW_NORMAL:
+            return False
+        operands = before.operands
+        if before.mnemonic == "move" and len(operands) == 2 and operands[0].mode == "sr" \
+                and operands[1].mode == "dreg" and lift.register(operands[1].reg) == number:
+            return True
+        try:
+            lifter = lift.lift(before)
+        except lift.Unsupported:
+            return False
+        if any(isinstance(statement, ir.SetReg) and statement.index == number for statement in lifter.statements):
+            return False
+        address = before.address
+    return False
+
+
 def always_supervisor(instructions, bodies=()):
     """True when no instruction of the program can leave supervisor mode (the 68000 starts in it): every write
     of the status register keeps the bit, RTE puts back what an exception, taken in supervisor mode, saved, and
@@ -243,8 +275,11 @@ def always_supervisor(instructions, bodies=()):
         # bus saves SR and returns with it on the stack, and its release pops it; the program saves SR only in
         # supervisor mode, so what it puts back keeps the mode)
         restoring.update(address for address, instruction in body.items() if restores_status(instruction))
+    targets = {instruction.target & 0xFFFFFF for instruction in instructions.values()
+               if instruction.target is not None}
     for instruction in instructions.values():
-        if instruction.mnemonic == "rte" or instruction.address in restoring:
+        if instruction.mnemonic == "rte" or instruction.address in restoring \
+                or puts_back_read_status(instruction, instructions, targets):
             continue
         try:
             lifter = lift.lift(instruction)

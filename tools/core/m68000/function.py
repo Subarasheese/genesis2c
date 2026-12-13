@@ -655,7 +655,13 @@ class Builder:
             # the exception: its handler runs, then the code goes on after the instruction
             condition, handler, resume = exception
             taken = ("exception", address)
-            self.extra_blocks.append(Block(taken, [ir.Call(target=handler, return_address=resume)], ir.Goto(resume)))
+            if handler in self.analysis.instructions:
+                call = ir.Call(target=handler, return_address=resume)
+            else:
+                # (a vector that points at no code, The Lion King's unused ones: the game would run off into
+                # nothing, and the C stops there, saying where it was going)
+                call = ir.Effect("invalid_call", (ir.const(handler, 32),))
+            self.extra_blocks.append(Block(taken, [call], ir.Goto(resume)))
             if control.kind != "next":
                 raise lift.Unsupported(f"{address:06X}: {instruction.text} takes an exception and changes the flow")
             block.end = ir.Branch(condition, taken, following)

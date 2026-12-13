@@ -105,6 +105,10 @@ CASE_EXIT = "case exit"
 CASE_NEXT = "next case"    # (the case right after, which the case being written falls through into: case_ipdom)
 
 
+# what a copy's notes go by is its id: the copies are kept for good (as pointers.py keeps what it notes), or the id
+# of one a later pass drops would be a new node's, which would read as the copy (a field at $5E read as one at $DE)
+NOTED = []
+
 def successors(block):
     return block.successors()
 
@@ -396,8 +400,10 @@ def split_loop_entries(function, notes, limit=None, rounds_limit=8):
                 for note in notes:
                     for key in [key for key in note if isinstance(key, int) and key in made]:
                         note[id(made[key])] = copied_note(note[key], made)
+                        NOTED.append(made[key])
                     if ("end", id(block)) in note:
                         note[("end", id(twin))] = note[("end", id(block))]
+                        NOTED.append(twin)
                 blocks[twin.label] = twin
                 for source in outside:
                     retarget(blocks[source].end, small, twin.label)
@@ -439,9 +445,11 @@ def split_entry_region(function, component, entries, graph, notes, limit=None):
             for note in notes:
                 if ("end", id(block)) in note:
                     note[("end", id(twin))] = note[("end", id(block))]
+                    NOTED.append(twin)
         for note in notes:
             for key in [key for key in note if isinstance(key, int) and key in made]:
                 note[id(made[key])] = copied_note(note[key], made)
+                NOTED.append(made[key])
         for label, twin in twins.items():
             blocks[twin.label] = twin
             for inner in piece:
@@ -562,8 +570,10 @@ def split_small_exits(function, notes):
             for note in notes:
                 for key in [key for key in note if isinstance(key, int) and key in made]:
                     note[id(made[key])] = copied_note(note[key], made)
+                    NOTED.append(made[key])
                 if ("end", id(block)) in note:
                     note[("end", id(twin))] = note[("end", id(block))]
+                    NOTED.append(twin)
             function.blocks[twin.label] = twin
             end = function.blocks[source].end
             if isinstance(end, ir.Goto) and end.target == label:
@@ -613,8 +623,10 @@ def split_shared_blocks(function, notes, heads_only=False):
                 for note in notes:
                     for key in [key for key in note if isinstance(key, int) and key in made]:
                         note[id(made[key])] = copied_note(note[key], made)
+                        NOTED.append(made[key])
                     if ("end", id(block)) in note:
                         note[("end", id(twin))] = note[("end", id(block))]
+                        NOTED.append(twin)
                 function.blocks[twin.label] = twin
                 retarget(function.blocks[source].end, label, twin.label)
 
@@ -881,10 +893,12 @@ def join_exits(function, notes, tail_calls=False):
             for note in notes:
                 if ("end", id(block)) in note:
                     note[id(call)] = note[("end", id(block))]
+                    NOTED.append(call)
         else:
             for note in notes:
                 if ("end", id(block)) in note:
                     note[("end", id(joined))] = note[("end", id(block))]
+                    NOTED.append(joined)
         block.end = ir.Goto(joined.label)
 
 

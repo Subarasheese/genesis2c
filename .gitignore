@@ -1,6 +1,7 @@
 # Game ROMs: never commit or publish
 rom/
 GAMES/
+games/
 *.sfc
 *.smc
 *.fig

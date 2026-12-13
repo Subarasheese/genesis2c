@@ -175,7 +175,13 @@ def analyse(function):
     if FOLLOWED_SP:
         before = copy.deepcopy(function.blocks)
         try:
-            return slots(function)
+            found = slots(function)
+            if not leftovers(function):
+                return found
+            # (an SP read the slots do not follow, The Lion King's "movea.w A7, A3" at 0026D4: SP a variable)
+            function.blocks = before
+            function.exits_caller = False
+            return followed(function)
         except EndsCallersFrame:
             raise
         except StackError as problem:
@@ -635,7 +641,12 @@ def followed(function):
                 say("stack_frame_saved", from_start(statement.address))
             elif isinstance(statement, ir.SetReg) and statement.index in FRAME_REGISTERS \
                     and not (isinstance(statement.value, ir.Temp) and statement.value.name in popped):
-                say("stack_frame_plain")
+                if on_stack(statement.value, held):
+                    # (a frame made with LINK: the runtime's A6 is where it is, for what saves A6 after it,
+                    # as slots() says; The Lion King's 193242, whose MOVEM saves the frame's A6)
+                    say("stack_frame", from_start(statement.value))
+                else:
+                    say("stack_frame_plain")
         if REAL_STACK and isinstance(block.end, ir.TailCall):
             effect = ir.Effect("stack_call", (from_start(variable), ir.const(0)))
             effect.origin = getattr(block.end, "origin", None)

@@ -682,8 +682,12 @@ def twin(function, notes):
         for key in list(note):
             if isinstance(key, int) and key in made:
                 note[id(made[key])] = structure.copied_note(note[key], made)
+                structure.NOTED.append(made[key])
             elif isinstance(key, tuple) and len(key) == 2 and key[0] == "end" and key[1] in made:
                 note[("end", id(made[key[1]]))] = note[key]
+                structure.NOTED.append(made[key[1]])
+    # (the copies are kept for good, the ways not taken too: the notes go by id, and the id of a copy gone would be
+    # a new node's, which would read as the copy's field: structure.NOTED)
     return copied
 
 

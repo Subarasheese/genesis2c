@@ -45,6 +45,15 @@ class TimedBuilder(functions.Builder):
 
     def lift(self, function, block, instruction):
         before = len(block.statements)
+        dead = getattr(self.analysis, "dead_jumps", {}).get(instruction.address)
+        if dead is not None and instruction.mnemonic == "bra":
+            # (a BRA to what is no code has no target to lift: The Lion King's data read as code; the C stops
+            # there before it, as below)
+            block.statements.append(ir.Effect("invalid_jump", (const(dead),)))
+            block.end = ir.Return()
+            block.end.origin = instruction.address
+            block.end.unreached = True
+            return None
         ended = self.timed_lift(function, block, instruction)
         # the stack pointer set to a constant (the reset's "lea $FE00.w, A7"): the C has no A7, and tells the
         # runtime where the game's stack is (set_stack), for the stacks of what it runs on the translated
@@ -54,7 +63,6 @@ class TimedBuilder(functions.Builder):
                     and isinstance(statement.value, ir.Const):
                 block.statements.append(ir.Effect("set_stack", (const(statement.value.value & 0xFFFFFF),)))
                 break
-        dead = getattr(self.analysis, "dead_jumps", {}).get(instruction.address)
         if dead is not None:
             # a jump to what is no code (the discovery's dead_jumps): the C stops there, as for a jump it does not
             # have

@@ -99,12 +99,12 @@ class Program:
 
     def runs_as_code(self, target, limit=16):
         """A table's entry that reads as code: plausible, and its straight-line code up to its first jump or return
-        (16 instructions at most) has no invalid instruction (Sonic 2's 022412: three words past its five entries
-        whose targets decode once, then run into data)"""
+        ('limit' instructions at most, None: all the way) has no invalid instruction (Sonic 2's 022412: three words
+        past its five entries whose targets decode once, then run into data)"""
         if not self.plausible(target):
             return False
         address = target & 0xFFFFFF
-        for _ in range(limit):
+        for _ in (range(limit) if limit is not None else iter(int, 1)):
             if not self.in_rom(address):
                 return False
             instruction = self.decode(address)
@@ -329,8 +329,10 @@ class Resolver:
         kinds = set()
         self.resolve(target, chain, at_entry, 0, found, kinds)
         # (each target reads as code up to its first jump or return: a RAM variable that other code uses for
-        # something else gives values that are no case of this jump, Sonic 3's $EEC0 at 05214A)
-        return sorted(t for t in found if self.program.runs_as_code(t)), kinds
+        # something else gives values that are no case of this jump, Sonic 3's $EEC0 at 05214A; all the way to it,
+        # not 16 instructions: Moonwalker's object fields, other objects' values at the offset its "jmp 2(pc,d0.w)"
+        # reads, take it into a table of words that read as 66 ORIs before an invalid one, 002C1A)
+        return sorted(t for t in found if self.program.runs_as_code(t, limit=None)), kinds
 
     def resolve(self, target, chain, at_entry, depth, found, kinds):
         d = values.classify(target)
@@ -572,7 +574,9 @@ def discover(rom, max_rounds=64, extra_entries=(), traced_jumps=None):
                     and operands[0].mode == "immediate" and operands[1].mode in ("disp", "predec", "indirect") \
                     and operands[1].reg == "A7":
                 value = operands[0].value & 0xFFFFFF
-                if value not in entries and program.plausible(value) and program.runs_as_code(value):
+                # (as code all the way to its first jump or return: a C compiler pushes its constant arguments
+                # with the same instruction, Sonic Spinball's data addresses pushed for a call, 0124F8 at 0E5BD2)
+                if value not in entries and program.plausible(value) and program.runs_as_code(value, limit=None):
                     entries.append(value)
                     changed = True
         # a vector into the work RAM, where the program puts "jmp handler" (Sonic 3's FFFFF0 and FFFFF6): the handlers

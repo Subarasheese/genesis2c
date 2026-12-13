@@ -856,10 +856,15 @@ def do_tas(lifter, instruction):
 # ---- control ----
 
 def do_bra(lifter, instruction):
+    if instruction.target is None:
+        # (a dead jump, to what is no code: genesis_program.Discovered drops its target, the builder stops there)
+        raise Unsupported(f"{instruction.address:06X} jumps to no code")
     lifter.control = Control("goto", target=instruction.target & 0xFFFFFFFF)
 
 
 def do_bcc(lifter, instruction):
+    if instruction.target is None:
+        raise Unsupported(f"{instruction.address:06X} branches to no code")
     lifter.control = Control("branch", target=instruction.target & 0xFFFFFFFF,
                              condition=condition_of(instruction.condition))
 

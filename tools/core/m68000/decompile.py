@@ -917,6 +917,7 @@ def write_c(program, out_dir, variables_path=None, trace=False):
     if variables_path is not None:
         write_variables(variables_path, writers, names, texts)
     texts = {entry: named.indexed_uses(text) for entry, text in texts.items()}
+    check_notes(fields)
 
     out_dir.mkdir(parents=True, exist_ok=True)
     entries = sorted(built)
@@ -1164,6 +1165,18 @@ def in_work_ram(hit, address):
     return hit[0] in pointers.STRUCTS and hit[0] not in pointers.ROM_STRUCTS and hit[0] not in pointers.BOARD_STRUCTS
 
 
+def check_notes(fields):
+    """Stops if a note of the typing goes by the id of a node nobody keeps: the notes go by id (pointers.py), and the
+    id of a node gone is a new node's, which then reads as a field it is not (Streets of Rage 2's word at $5E read as
+    the bytes at $DE once, whether it did by where Python put the nodes). Whatever notes a node keeps it: the typing
+    (pointers.KEPT), the joined longs (JOINED), the copies of the structuring (structure.NOTED)"""
+    kept = {id(node) for node in pointers.KEPT} | {id(node) for node in JOINED} | {id(node) for node in structure.NOTED}
+    loose = sorted({entry for entry, found in fields.items() for key in found if isinstance(key, int) and key not in kept})
+    if loose:
+        raise SystemExit(f"notes of the typing by the id of a node nobody keeps, in {len(loose)} functions: "
+                         + " ".join(f"{entry:06X}" for entry in loose[:8]))
+
+
 def join_long_writes(built, fields, accesses, live_after):
     """The longs the 68000 writes its low word first (the read-modify-write instructions, a MOVE through -(An)): the
     lift makes them two 16-bit stores, the low half at the address plus 2, then the high half at the address
@@ -1200,6 +1213,9 @@ def join_long_writes(built, fields, accesses, live_after):
                     store.value = bound.value
                     JOINED.append(statements.pop(index - 1))
                     index -= 1
+                # (the store is kept for good, as the typing keeps what it notes: the notes go by id, and the id of
+                # a store a later pass drops would be a new node's, which would then read as this store's field)
+                JOINED.append(store)
                 if high_hit is not None:
                     found[id(store)] = high_hit[:-1] + (32,) if high_hit[0] == "global" else high_hit
                     if high_hit[0] != "global" and low_hit is not None:

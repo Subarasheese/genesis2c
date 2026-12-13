@@ -88,6 +88,17 @@ An input file is pad 1, one line per change: `FRAME BUTTONS`, the buttons held f
         --input INPUT.txt --leaders build/GAME/leaders.txt \
         --z80-c build/z80/GAME_1 --z80-timing build/z80/GAME_1_timing.txt
 
+## Regression tests
+
+`tests/genesis/` holds small programs of the tests' own, each with one way of writing 68000 code a game has shown
+the tools (tables of jumps, routines that return past their callers, code run from the RAM, a C compiler's
+frames, an interrupt that stops a job for a later call to go on with), run through the reference, the decompiler
+and the frame check in seconds each:
+
+    python3 tests/genesis/run.py --keep-going
+
+See `tests/genesis/README.md`.
+
 ## Where the C is
 
 `decompile_genesis.py --out build/GAME/src` writes two copies of the game's C:
