@@ -10,8 +10,6 @@ and where the C goes. `tests/genesis/README.md` covers the regression tests.
   assembly or tables the tools wrote from a game.
 - **Regression tests are original programs.** A case in `tests/genesis/cases/` reproduces a quirk with code of its
   own. It is named after the quirk, never after the game, and copies no game's instructions or data.
-- **No personal data.** No real names, personal email addresses or local paths (user names, disk layout) in
-  commits, comments, docs or test files.
 - **Commit only when asked.** Commit on a branch unless told to commit on `main`.
 
 ## Checking a change
