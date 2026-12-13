@@ -33,6 +33,7 @@ The functions the game's sound board puts its own in place of (runtime/sound_rep
 runtime/replaced.txt is for the main program: TMNT's ROM test) are written as BOARD_ORIGINAL(name), and declared
 both ways in sound.h.
 """
+import dataclasses
 import re
 import sys
 import time
@@ -54,6 +55,7 @@ from decompile import write_sources  # noqa: E402
 from decompile import write_variables  # noqa: E402
 from decompile import replaced_functions  # noqa: E402
 from decompile import name_params_by_use  # noqa: E402
+from decompile import needs_return_address  # noqa: E402
 from decompiler import cleanup  # noqa: E402
 from decompiler.gotos import GotoError  # noqa: E402
 from decompiler import cprint  # noqa: E402
@@ -122,7 +124,12 @@ def configure():
     """The Z80 profile, and the sound program's own: no registers it keeps for the whole program. With the
     profile's SOUND_KEEP_HARDWARE_READS, a read of the board's registers (SOUND_HARDWARE) stays even where its
     value goes unused: reading one may do something (TMNT's K007232 starts a channel when its key is read)."""
-    cpu.use(cpu.Z80)
+    # (with the register a function that returns past its caller sets, stack.link_caller_exits)
+    cpu.use(dataclasses.replace(
+        cpu.Z80, registers=cpu.Z80.registers + (stack.LEFT_CALLER,),
+        register_bits={**cpu.Z80.register_bits, stack.LEFT_CALLER: 8},
+        register_names={**cpu.Z80.register_names, stack.LEFT_CALLER: "left_caller"},
+        variable_names={**cpu.Z80.variable_names, stack.LEFT_CALLER: "left_caller"}))
     if getattr(game_profile, "SOUND_KEEP_HARDWARE_READS", False):
         areas = [(start, end) for start, end, _ in game_profile.SOUND_HARDWARE]
         cleanup.EFFECT_READS = lambda address: any(start <= (address & 0xFFFF) < end for start, end in areas)
@@ -193,6 +200,9 @@ def analyse(program, built):
     """Stack slots, preserved registers and the data flow summaries, in place."""
     for function in built.values():
         stack.analyse(function)
+    # (a function that drops its return address, "pop hl; ret", returns past its caller, which returns in turn:
+    # Golden Axe's 02DF)
+    stack.link_caller_exits(built)
     handlers = [INTERRUPT_HANDLER] if INTERRUPT_HANDLER is not None else []   # (None: a program without one)
     flow = dataflow.Program(built, program.analysis, handlers, signatures.CONTEXT)
     signatures.OPEN = open_entries(program, built)
@@ -420,7 +430,7 @@ def write_c(program, out_dir, variables_path=None):
 
     always = {entry: set(summary.always) for entry, summary in flow.summaries.items()}
     emitter = emit.SoundEmitter(built, found, names, named, always, pointers.Layouts(accesses, known), known.ports,
-                                signatures.CONTEXT)
+                                signatures.CONTEXT, needs_return_address(built))
     emitter.register_names = dict(known.registers)    # (the context registers' names: register lines)
     emitter.writes = {entry: set(summary.writes) for entry, summary in flow.summaries.items()}
     emitter.param_pointers = {entry: set(kinds) for entry, kinds in hints.items()}

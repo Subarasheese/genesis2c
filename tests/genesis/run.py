@@ -24,6 +24,9 @@ A case says what it needs in its first comment lines:
   ; expect-c: REGEX     the readable C (src/, every .c) must match somewhere
   ; forbid-c: REGEX     it must not
   ; vector N = VALUE    the vector table's entry N (the skeleton's VECTOR_N)
+  ; z80: run            the case runs a Z80 program of its own (the skeleton's load_z80, from case_init: dc.b lines,
+                        each with its instruction in a comment, which the Z80's disassembler must read the same):
+                        decompile_z80.py writes its C and check_z80.py runs it against the reference
 
 Usage: python3 tests/genesis/run.py [NAME...] [--keep-going] [--frames N] [--list]
 The genesis tools must be built (cmake --build build/genesis). Everything is written under build/tests; the check's
@@ -57,6 +60,7 @@ class Case:
         self.frames = 240
         self.input = "0 -"
         self.jumps = False
+        self.z80 = False
         self.expect_log, self.forbid_log, self.expect_c, self.forbid_c = [], [], [], []
         self.vectors = dict(DEFAULT_VECTORS)
         for line in self.text.splitlines():
@@ -75,6 +79,8 @@ class Case:
                 self.input = "\n".join(item.strip() for item in value.split(","))
             elif key == "jumps":
                 self.jumps = value == "run"
+            elif key == "z80":
+                self.z80 = value == "run"
             elif key == "expect-log":
                 self.expect_log.append(value)
             elif key == "forbid-log":
@@ -111,10 +117,16 @@ def check_case(case, frames=None):
     rom.write_bytes(image)
     (out / "input.txt").write_text(case.input + "\n", encoding="ascii")
 
-    # 1. the reference: its jumps and RAM code
+    if case.z80:
+        problem = z80_listing(case)
+        if problem is not None:
+            return problem
+
+    # 1. the reference: its jumps and RAM code (and the Z80's program)
+    z80 = ["--z80-program", out / "z80"] if case.z80 else []
     done = run([ROOT / "build" / "bin" / "genref", rom, frames, "--input", out / "input.txt", "--lazy",
-                "--hashes", out / "hashes.txt", "--jumps", out / "jumps.txt", "--ram-code", out / "ram_code.txt"],
-               out / "reference.log")
+                "--hashes", out / "hashes.txt", "--jumps", out / "jumps.txt", "--ram-code", out / "ram_code.txt",
+                *z80], out / "reference.log")
     if done.returncode:
         return f"the reference does not run it: {done.stderr.strip()[-300:]}"
     stuck = (out / "reference.log").read_text()
@@ -161,6 +173,58 @@ def check_case(case, frames=None):
     if "first frame that differs: None" not in said:
         tail = [line for line in said.splitlines() if not re.match(r"^\[\d+/\d+\]", line)]
         return "the C differs from the reference:\n" + "\n".join(tail[-14:])
+    return check_z80(case, out, rom, frames) if case.z80 else None
+
+
+def check_z80(case, out, rom, frames):
+    """The Z80's part of a case with "; z80: run": its program (the RAM it started from after the reset) as C, run
+    against the reference. None when it passes"""
+    image = out / "z80_0.bin"
+    if not image.exists():
+        return "the reference saw no Z80 program start (load_z80 from case_init)"
+    done = run([sys.executable, GENESIS / "decompile_z80.py", image, "--out", out / "z80_c",
+                "--timing", out / "z80_timing.txt"], out / "z80_decompile.log")
+    said = (out / "z80_decompile.log").read_text(encoding="utf-8")
+    if done.returncode:
+        return f"decompile_z80.py fails:\n{said.strip()[-1200:]}"
+    done = run([sys.executable, GENESIS / "check_z80.py", rom, "--c", out / "z80_c", "--timing", out / "z80_timing.txt",
+                "--input", out / "input.txt", "--frames", frames, "--out", OUT / "check_z80"], out / "z80_check.log")
+    said = (out / "z80_check.log").read_text(encoding="utf-8")
+    if "first frame that differs: None" not in said:
+        tail = [line for line in said.splitlines() if not re.match(r"^\[\d+/\d+\]", line)]
+        return "the Z80's C differs from the reference:\n" + "\n".join(tail[-14:])
+    return None
+
+
+def z80_listing(case):
+    """None when every Z80 line of the case (dc.b BYTES ; ADDRESS  INSTRUCTION, between z80_program and z80_end)
+    is what the project's Z80 disassembler reads there; else the first that is not"""
+    sys.path.insert(0, str(ROOT / "tools" / "core"))
+    from z80 import disassembler
+    text = case.text
+    if "z80_program:" not in text or "z80_end:" not in text:
+        return "a case with z80: run has no z80_program ... z80_end"
+    part = text[text.index("z80_program:"):text.index("z80_end:")]
+    lines = []
+    for line in part.splitlines():
+        match = re.match(r"^\s*dc\.b\s+([^;]+);\s*([0-9A-Fa-f]{4})\s+(.*?)\s*$", line)
+        if match:
+            data = bytes(int(item.strip().lstrip("$"), 16) for item in match.group(1).split(","))
+            lines.append((int(match.group(2), 16), data, match.group(3)))
+    image = bytearray(0x10000)
+    for address, data, _ in lines:
+        image[address:address + len(data)] = data
+    memory = disassembler.FlatMemory(bytes(image), 0xFFFF)
+    expected = 0
+    for address, data, said in lines:
+        if address != expected:
+            return f"z80 line at {address:04X}: the bytes before end at {expected:04X}"
+        expected = address + len(data)
+        if said.startswith("dw ") or said.startswith("db "):
+            continue
+        instruction = disassembler.decode(memory, address)
+        if instruction.length != len(data) or " ".join(instruction.text.split()).lower() != " ".join(said.split()).lower():
+            return f"z80 line at {address:04X}: the disassembler reads {instruction.text!r}, the comment says {said!r}"
     return None
 
 

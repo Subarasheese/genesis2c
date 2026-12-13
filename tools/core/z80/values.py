@@ -229,6 +229,14 @@ class Walk:
                      for target in self.slot_targets.get(slot, ())]
             return ways
         if flow == dis.FLOW_CALL:
+            leaf = self.leaf(instruction.target)
+            if leaf is not None:
+                # (a short routine that runs straight to its RET and leaves the stack alone, followed as if it were
+                # written there: Golden Axe's 02A9, which reads the entry of a table "jp (hl)" then goes to)
+                returned = state.copy()
+                for step in leaf:
+                    self.transfer(step, returned)
+                return [(instruction.target, state), (after, returned)]
             # the code after the call knows nothing of what the callee leaves in the registers
             return [(instruction.target, state), (after, State({}, state.stack))]
         if flow == dis.FLOW_RETURN:
@@ -244,6 +252,23 @@ class Walk:
             return ways
         self.transfer(instruction, state)
         return [(after, state)]
+
+    def leaf(self, entry, limit=16):
+        """The instructions of the routine at 'entry' up to its RET when it runs straight there (no branch, call or
+        jump) and touches no stack (no PUSH, POP, EX (SP)), 'limit' of them at most; else None"""
+        found, address = [], entry
+        for _ in range(limit):
+            instruction = self.instructions.get(address)
+            if instruction is None:
+                return None
+            if instruction.mnemonic == "ret" and not instruction.operands:
+                return found
+            if instruction.flow != dis.FLOW_NORMAL or instruction.mnemonic in ("push", "pop") \
+                    or "sp" in instruction.text.lower():
+                return None
+            found.append(instruction)
+            address = (address + instruction.length) & 0xFFFF
+        return None
 
     def arguments(self, entry):
         """{pair: words} the registers hold where 'entry' starts, from every way into it"""

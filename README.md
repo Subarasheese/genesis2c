@@ -49,7 +49,7 @@ every function of the readable C is C (none runs translated):
 | Gunstar Heroes | equal | 5,218 | no: its driver starts with `jp (hl)` | its RAM code and 12 jump targets from a run |
 | Michael Jackson's Moonwalker | equal | 1,048 | not yet tried | 112 jump targets from a run |
 | The Lion King | equal | 367 | not yet tried | 35 jump targets from a run |
-| Golden Axe | equal | 842 | not yet tried | its RAM code and 2 jump targets from a run |
+| Golden Axe | equal | 842 | equal | its RAM code and 2 jump targets from a run |
 
 The one-instruction-per-function translation (`genref_translated`) is equal on the first nine too (not yet checked on The Lion King or Golden Axe).
 

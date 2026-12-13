@@ -117,7 +117,10 @@ class Analysis:
     call_tables: dict = field(default_factory=dict)
     pointer_tables: dict = field(default_factory=dict)
     return_jumps: dict = field(default_factory=dict)
-    push_jumps: dict = field(default_factory=dict)
+    push_jumps: dict = field(default_factory=dict)       # a JP (rr) that calls by hand -> the PUSH of its return
+    pushed_returns: set = field(default_factory=set)     # each such PUSH, which starts a function: pushed_calls
+    push_calls: dict = field(default_factory=dict)       # the way into one ("ld rr,back", or the jump after it) ->
+                                                         # (the PUSH, back)
     pointer_writes: list = field(default_factory=list)
     described_targets: dict = field(default_factory=dict)
     slot_jumps: dict = field(default_factory=dict)       # address of a JP (rr) through a slot -> its slots
@@ -208,6 +211,7 @@ class Program:
         if not strict:
             # (follow_values: the tables found for jumps already decoded)
             work += [target for targets in self.analysis.jump_tables.values() for target in targets]
+            work += [place for push, back in self.analysis.push_calls.values() for place in (push, back)]
         instructions = self.analysis.instructions
         while work:
             address = work.pop()
@@ -277,6 +281,19 @@ class Program:
                 if handlers - set(analysis.slots.get(slot, [])):
                     analysis.slots[slot] = sorted(handlers)
                     new |= handlers
+            self.ending = {address + instruction.length: instruction
+                           for address, instruction in analysis.instructions.items()}
+            for jump, targets in analysis.jump_tables.items():
+                if jump in analysis.push_jumps:
+                    continue
+                found = self.pushed_calls(jump)
+                if found is not None:
+                    push, ways = found
+                    analysis.push_jumps[jump] = push
+                    analysis.pushed_returns.add(push)
+                    analysis.push_calls.update(ways)
+                    self.entries |= set(targets) | {push}
+                    new |= {push} | {back for _, back in ways.values()}
             new -= set(analysis.instructions)
             self.entries |= {handler for handlers in analysis.slots.values() for handler in handlers}
             if not new:
@@ -334,8 +351,83 @@ class Program:
             following.append(after)
         if flow in (dis.FLOW_BRANCH, dis.FLOW_JUMP) and instruction.target is not None:
             following.append(instruction.target)
+        if instruction.address in self.analysis.push_jumps:
+            return []       # (a call through the table by hand, whose handler returns for the function: pushed_calls)
+        if instruction.address in self.analysis.push_calls:
+            return [self.analysis.push_calls[instruction.address][1]]    # (the call made by hand comes back there)
         following += self.analysis.jump_tables.get(instruction.address, [])
         return following
+
+    def pushed_calls(self, jump, limit=16):
+        """(the push, {way in: (the push, back)}) when a jump through a table is a call made by hand: the return
+        address is pushed shortly before it ("push hl", then only what leaves the stack as it is), and every way to
+        that push loads it just before ("ld hl,back", falling into the push or jumping to it). The push then starts
+        a function the ways in call, each going on at its own back; the jump is a call of the handler, which
+        returns for that function. Golden Axe's 0B57, gone to from 0B54 with HL 0B61 and from 0946 with HL 094D.
+        None when it is not one"""
+        ending = self.ending
+        instructions = self.analysis.instructions
+        place = jump
+        push = None
+        for _ in range(limit):
+            before = ending.get(place)
+            if before is None:
+                return None
+            place = before.address
+            if before.mnemonic == "push":
+                push = before
+                break
+            if before.flow == dis.FLOW_CALL:
+                continue    # (a call comes back with the stack as it was)
+            if before.flow != dis.FLOW_NORMAL or before.mnemonic == "pop" or "sp" in before.text.lower():
+                return None
+        if push is None:
+            return None
+        pair = push.operands[0].reg
+        run, address = set(), push.address
+        while address != jump:
+            run.add(address)
+            address = (address + instructions[address].length) & 0xFFFF
+        run.add(jump)
+        tabled = {target for targets in self.analysis.jump_tables.values() for target in targets} \
+            | {handler for handlers in self.analysis.slots.values() for handler in handlers}
+        if run & tabled:
+            return None
+
+        def loaded(instruction):
+            """back, when the instruction before 'instruction' loads the pushed pair with it and falls through"""
+            load = ending.get(instruction.address)
+            if load is None or load.mnemonic != "ld" or len(load.operands) != 2 or load.operands[0].reg != pair \
+                    or load.operands[1].mode != "immediate":
+                return None, None
+            back = load.operands[1].value & 0xFFFF
+            if back >= self.code_end or dis.decode(self.mem, back).flow == dis.FLOW_INVALID:
+                return None, None
+            return load, back
+
+        ways = {}
+        for instruction in instructions.values():
+            if instruction.target is None or instruction.target not in run or instruction.address in run:
+                continue
+            if instruction.target != push.address or instruction.flow != dis.FLOW_JUMP:
+                return None     # (a call of the push, a branch to it or into the code after it)
+            if any(other.target == instruction.address for other in instructions.values()):
+                return None
+            load, back = loaded(instruction)
+            if load is None:
+                return None
+            ways[instruction.address] = (push.address, back)
+        before = ending.get(push.address)
+        if before is not None and before.address in instructions and before.flow != dis.FLOW_JUMP \
+                and before.flow != dis.FLOW_RETURN:
+            if before.flow != dis.FLOW_NORMAL or before.mnemonic != "ld" or len(before.operands) != 2 \
+                    or before.operands[0].reg != pair or before.operands[1].mode != "immediate":
+                return None     # (it falls into the push with the pair not loaded just before)
+            back = before.operands[1].value & 0xFFFF
+            if back >= self.code_end or dis.decode(self.mem, back).flow == dis.FLOW_INVALID:
+                return None
+            ways[before.address] = (push.address, back)
+        return (push.address, ways) if ways else None
 
     def walk(self, entry):
         body = {}

@@ -55,6 +55,13 @@ and says what it needs in comment lines:
     ; expect-c: REGEX             the readable C must match somewhere
     ; forbid-c: REGEX             it must not
     ; vector N = VALUE            the vector table's entry N
+    ; z80: run                    the case runs a Z80 program of its own, which decompile_z80.py writes as C and
+                                  check_z80.py checks against the reference
+
+A `z80_` case puts its Z80 program between the labels `z80_program` and `z80_end`, and its `case_init` copies it into
+the Z80's RAM and starts the Z80 with the skeleton's `load_z80` (A0 the start, A1 the end). Write the program as
+`dc.b` lines, each with its address and instruction in a comment (`dc.b $E5 ; 0019  push hl`): the runner checks that
+the Z80 disassembler reads each line as its comment says.
 
 A program with four LINKs or more is taken for one a C compiler wrote (its stack kept in memory): the `compiled_`
 cases have them, called, for that.

@@ -11,6 +11,9 @@ FRAMES      equ $FF0004         ; frames counted by the vertical blank
 STATE       equ $FF0008         ; the case's checksum
 WORK        equ $FF0100         ; the case's own RAM from here
 STACK_TOP   equ $FFFE00
+Z80_RAM     equ $A00000
+Z80_BUS     equ $A11100
+Z80_RESET   equ $A11200
 
         org 0
 vectors:
@@ -66,6 +69,23 @@ vblank:
 
 no_interrupt:
         rte
+
+; load_z80: copies the bytes from A0 up to A1 into the Z80's RAM and starts the Z80 there (a case with "; z80: run")
+load_z80:
+        move.w  #$100, Z80_BUS
+        move.w  #$100, Z80_RESET
+.wait:  btst    #0, Z80_BUS
+        bne.s   .wait
+        lea     Z80_RAM, a2
+.copy:  move.b  (a0)+, (a2)+
+        cmpa.l  a1, a0
+        bcs.s   .copy
+        move.w  #0, Z80_RESET
+        moveq   #15, d0
+.hold:  dbf     d0, .hold
+        move.w  #0, Z80_BUS
+        move.w  #$100, Z80_RESET
+        rts
 
 stuck:
         bra.s   stuck

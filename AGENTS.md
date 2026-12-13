@@ -16,7 +16,7 @@ and where the C goes. `tests/genesis/README.md` covers the regression tests.
 
 A change to the tools is done when:
 
-1. `python3 tests/genesis/run.py --keep-going` passes (32 cases, a few seconds each after the first CMake build of
+1. `python3 tests/genesis/run.py --keep-going` passes (36 cases, a few seconds each after the first CMake build of
    about a minute). `--list` lists the cases; give names to run only some.
 2. Any game the change could affect still matches the reference: `decompile_genesis.py` then `check_c.py` (see
    README "Running it") must give `frames that differ: ram 0, vram 0, ...` and `first frame that differs: None` on

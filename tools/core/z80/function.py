@@ -107,6 +107,12 @@ class Builder:
             current.addresses.append(address)
             before, extra = len(current.statements), len(self.extra_blocks)
             self.lift(function, current, instruction, body)
+            made = self.program.analysis.push_calls.get(address)
+            if made is not None and instruction.flow != dis.FLOW_JUMP:
+                # (the return address loaded, and the push it falls into: a call, which comes back there,
+                # analysis.pushed_calls)
+                current.statements.append(ir.Call(target=made[0]))
+                current.end = ir.Goto(made[1])
             for statement in current.statements[before:]:
                 statement.origin = address
             for block in self.extra_blocks[extra:]:
@@ -220,6 +226,14 @@ class Builder:
         following = (address + instruction.length) & 0xFFFF
         statements = block.statements
 
+        if address in self.program.analysis.pushed_returns:
+            return    # (the return address of a call made by hand, which the call pushes: analysis.pushed_calls)
+        made = self.program.analysis.push_calls.get(address)
+        if made is not None and instruction.flow == dis.FLOW_JUMP:
+            # (the jump to the push after its return address is loaded: a call, which comes back there)
+            statements.append(ir.Call(target=made[0]))
+            block.end = ir.Goto(made[1])
+            return
         if self.swapped_back(instruction, body):
             return    # EX (SP),HL twice: nothing changes, only time passes (the block counts it)
         if mnemonic == "ld" and [operand.reg for operand in instruction.operands] == ["a", "r"]:
@@ -268,6 +282,14 @@ class Builder:
             if not table:
                 raise lift.Unsupported(f"{address:04X}: {instruction.text} with no table")
             register = lift.PAIRS[instruction.operands[0].reg]
+            if address in self.program.analysis.push_jumps:
+                # (its return address pushed before it: a call of one of the table's handlers, which returns for
+                # the function, analysis.pushed_calls)
+                call = ir.Call(address=lift.reg(register), choices=tuple(table))
+                call.tail = True    # (its return is the function's own: stack.link_caller_exits)
+                statements.append(call)
+                block.end = ir.Return()
+                return
             block.end = ir.Switch(lift.reg(register), {case: case for case in table})
             return
         if mnemonic == "djnz":

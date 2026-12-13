@@ -832,7 +832,9 @@ def link_caller_exits(functions):
                     reach = max(reach, levels.get(ir.function_of(block.end.target), 0))
                 for statement in block.statements:
                     if isinstance(statement, ir.Call):
-                        reach = max([reach] + [levels.get(ir.function_of(t), 0) - 1 for t in targets(statement)])
+                        # (a call marked as a tail, its function's return the callee's own: no level taken off)
+                        taken = 0 if getattr(statement, "tail", False) else 1
+                        reach = max([reach] + [levels.get(ir.function_of(t), 0) - taken for t in targets(statement)])
             if reach != levels[entry]:
                 levels[entry] = reach
                 changed = True
@@ -850,7 +852,11 @@ def link_caller_exits(functions):
         while pending:
             label = pending.pop()
             block = function.blocks[label]
+            # (a call marked as a tail passes the levels left on as they are: the Z80's call made by hand through a
+            # table, whose handler returns for the function that pushed its return address, z80/analysis.py
+            # pushed_calls; Golden Axe's 0C8D, called from 0B57, drops two levels)
             found = next((index for index, statement in enumerate(block.statements) if isinstance(statement, ir.Call)
+                          and not getattr(statement, "tail", False)
                           and any(ir.function_of(target) in exiting for target in targets(statement))), None)
             if found is None:
                 continue
