@@ -7,8 +7,7 @@ and where the C goes. `tests/genesis/README.md` covers the regression tests.
 
 - **No game code or data in the repository.** ROMs go in `rom/` and everything the tools write goes in `build/`;
   both are ignored by git, as is `games/`. Never commit a ROM, an archive of one, an input recording, or C,
-  assembly or tables the tools wrote from a game. Don't paste decompiled game code into chat, issues or commits
-  either. Naming a game and an address in a comment, to say which case a rule is for, is fine and is the house style.
+  assembly or tables the tools wrote from a game.
 - **Regression tests are original programs.** A case in `tests/genesis/cases/` reproduces a quirk with code of its
   own. It is named after the quirk, never after the game, and copies no game's instructions or data.
 - **No personal data.** No real names, personal email addresses or local paths (user names, disk layout) in
